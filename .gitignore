@@ -5,6 +5,17 @@ venv/
 collage.html
 *.pdf
 
+# Photos / images
+*.jpg
+*.jpeg
+*.png
+*.gif
+*.bmp
+*.webp
+*.tiff
+*.heic
+*.heif
+
 # macOS
 .DS_Store
 
