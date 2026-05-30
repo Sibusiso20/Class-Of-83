@@ -156,56 +156,36 @@ def collect_unique_images(folder: Path):
 # ── HTML generation ───────────────────────────────────────────────────────────
 
 def build_html(photos: list) -> str:
-    """Build a self-contained HTML file with editable names, delete buttons, and print styles."""
+    """Build a self-contained HTML file.
+    All cards go into a hidden pool; JavaScript dynamically groups them into
+    pages of PHOTOS_PER_PAGE so that deleting photos always produces compact,
+    full pages rather than sparse ones.
+    """
+    cards_html = []
+    for idx, (path, _) in enumerate(photos):
+        print(f"  Processing [{idx + 1}/{len(photos)}] {path.name} …")
+        try:
+            data_uri = image_to_base64(path)
+        except Exception as e:
+            print(f"    ⚠ Could not process {path.name}: {e}")
+            data_uri = ""
 
-    pages_html = []
-    for page_idx in range(0, len(photos), PHOTOS_PER_PAGE):
-        page_photos = photos[page_idx : page_idx + PHOTOS_PER_PAGE]
-        cards_html  = []
-        for abs_idx, (path, _) in enumerate(page_photos):
-            global_idx = page_idx + abs_idx
-            print(f"  Processing [{global_idx + 1}/{len(photos)}] {path.name} …")
-            try:
-                data_uri = image_to_base64(path)
-            except Exception as e:
-                print(f"    ⚠ Could not process {path.name}: {e}")
-                data_uri = ""
+        # Use filename (without extension) as a stable key so deletions
+        # survive re-runs even when photos are added or reordered.
+        file_key = path.stem
 
-            card = f"""
-        <div class="card" id="card-{global_idx}">
-          <div class="photo-wrap">
-            {'<img src="' + data_uri + '" alt="photo" />' if data_uri else '<div class="no-photo">No image</div>'}
-            <button class="delete-btn" onclick="deleteCard({global_idx})" title="Remove this photo">✕</button>
-          </div>
-          <div class="name-wrap">
-            <input
-              class="name-field"
-              type="text"
-              placeholder="Name…"
-              data-id="{global_idx}"
-              value=""
-              oninput="saveName(this)"
-            />
-            <span class="name-print"></span>
-          </div>
-        </div>"""
-            cards_html.append(card)
-
-        # Pad last page to keep grid tidy
-        while len(cards_html) % 4 != 0:
-            cards_html.append('<div class="card card-empty"></div>')
-
-        page_num    = page_idx // PHOTOS_PER_PAGE + 1
-        total_pages = (len(photos) + PHOTOS_PER_PAGE - 1) // PHOTOS_PER_PAGE
-        pages_html.append(f"""
-    <div class="page">
-      <div class="page-header">
-        <span class="page-title">Class Photo Directory</span>
-        <span class="page-num">Page {page_num} of {total_pages}</span>
-      </div>
-      <div class="grid">{''.join(cards_html)}
-      </div>
-    </div>""")
+        cards_html.append(f"""
+      <div class="card" id="card-{idx}" data-key="{file_key}">
+        <div class="photo-wrap">
+          {'<img src="' + data_uri + '" alt="photo" />' if data_uri else '<div class="no-photo">No image</div>'}
+          <button class="delete-btn" onclick="deleteCard(this)" title="Remove this photo">✕</button>
+        </div>
+        <div class="name-wrap">
+          <input class="name-field" type="text" placeholder="Name…"
+                 data-key="{file_key}" value="" oninput="saveName(this)" />
+          <span class="name-print"></span>
+        </div>
+      </div>""")
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -214,10 +194,8 @@ def build_html(photos: list) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Class Photo Collage</title>
 <style>
-  /* ── Reset ── */
   *, *::before, *::after {{ box-sizing: border-box; margin: 0; padding: 0; }}
 
-  /* ── Screen layout ── */
   body {{
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
     background: #e8e8e8;
@@ -272,7 +250,6 @@ def build_html(photos: list) -> str:
   .page-title {{ font-size: 1.1rem; font-weight: 700; color: #1a1a2e; letter-spacing: .5px; }}
   .page-num   {{ font-size: .8rem; color: #777; }}
 
-  /* ── Grid ── */
   .grid {{
     display: grid;
     grid-template-columns: repeat(4, 1fr);
@@ -289,9 +266,8 @@ def build_html(photos: list) -> str:
     background: #fafafa;
     position: relative;
   }}
-  .card-empty {{ border: none; background: transparent; }}
+  .card-empty {{ border: none !important; background: transparent !important; pointer-events: none; }}
 
-  /* ── Delete button ── */
   .photo-wrap {{ position: relative; width: 100%; aspect-ratio: 1 / 1; overflow: hidden; background: #ccc; }}
   .photo-wrap img {{ width: 100%; height: 100%; object-fit: cover; display: block; }}
 
@@ -305,7 +281,6 @@ def build_html(photos: list) -> str:
     color: #fff;
     font-size: 13px;
     font-weight: 700;
-    line-height: 1;
     cursor: pointer;
     display: flex; align-items: center; justify-content: center;
     opacity: 0;
@@ -313,7 +288,7 @@ def build_html(photos: list) -> str:
     z-index: 10;
   }}
   .card:hover .delete-btn {{ opacity: 1; }}
-  .delete-btn:hover {{ transform: scale(1.15); background: rgba(180, 0, 0, 1); }}
+  .delete-btn:hover {{ transform: scale(1.15); background: rgba(180,0,0,1); }}
 
   .no-photo {{
     width: 100%; height: 100%;
@@ -321,11 +296,7 @@ def build_html(photos: list) -> str:
     font-size: .75rem; color: #777;
   }}
 
-  .name-wrap {{
-    width: 100%;
-    padding: 5px 6px 6px;
-    text-align: center;
-  }}
+  .name-wrap {{ width: 100%; padding: 5px 6px 6px; text-align: center; }}
   .name-field {{
     width: 100%;
     border: 1px solid #ccc;
@@ -338,11 +309,12 @@ def build_html(photos: list) -> str:
     font-family: inherit;
   }}
   .name-field:focus {{ border-color: #1a1a2e; }}
+  .name-print {{ display: none; }}
 
-  /* ── Print styles ── */
   @media print {{
     @page {{ size: A4; margin: 12mm 14mm; }}
     .toolbar {{ display: none !important; }}
+    #card-pool {{ display: none !important; }}
     .pages-wrap {{ padding: 0; background: none; }}
     .page {{
       width: 100%; min-height: 0; margin: 0; padding: 0;
@@ -363,8 +335,6 @@ def build_html(photos: list) -> str:
       min-height: 1.4em;
     }}
   }}
-
-  .name-print {{ display: none; }}
 </style>
 </head>
 <body>
@@ -378,55 +348,104 @@ def build_html(photos: list) -> str:
   <button class="btn btn-print"   onclick="window.print()">🖨 Print / Export PDF</button>
 </div>
 
-<div class="pages-wrap">
-{''.join(pages_html)}
+<!-- Hidden pool — all cards live here; JS moves them into pages -->
+<div id="card-pool" style="display:none">
+{''.join(cards_html)}
 </div>
 
+<!-- Pages are built and rebuilt dynamically by buildPages() -->
+<div id="pages-wrap" class="pages-wrap"></div>
+
 <script>
+  const PER_PAGE       = {PHOTOS_PER_PAGE};
   const LS_NAMES_KEY   = "classmates_names_v1";
   const LS_DELETED_KEY = "classmates_deleted_v1";
 
-  // ── On load: restore names + deleted state ────────────────────────────────
-  window.addEventListener("DOMContentLoaded", () => {{
-    const saved   = getSavedNames();
+  // ── Build (or rebuild) page layout from visible cards ────────────────────
+  function buildPages() {{
+    const pool    = document.getElementById("card-pool");
+    const wrap    = document.getElementById("pages-wrap");
     const deleted = getDeleted();
 
+    // Gather all real cards sorted by original index
+    const allCards = Array.from(pool.querySelectorAll(".card[id^='card-']"));
+    // Also reclaim any that ended up inside pages from a previous build
+    document.querySelectorAll("#pages-wrap .card[id^='card-']")
+      .forEach(c => pool.appendChild(c));
+
+    const sorted  = Array.from(pool.querySelectorAll(".card[id^='card-']"))
+                        .sort((a,b) => +a.id.split("-")[1] - +b.id.split("-")[1]);
+    // Filter by filename key — stable across re-runs
+    const visible = sorted.filter(c => !deleted[c.dataset.key]);
+
+    const totalPages = Math.max(1, Math.ceil(visible.length / PER_PAGE));
+    wrap.innerHTML   = "";
+
+    for (let p = 0; p < totalPages; p++) {{
+      const slice = visible.slice(p * PER_PAGE, (p + 1) * PER_PAGE);
+
+      const pageDiv = document.createElement("div");
+      pageDiv.className = "page";
+      pageDiv.innerHTML = `
+        <div class="page-header">
+          <span class="page-title">Class Photo Directory</span>
+          <span class="page-num">Page ${{p + 1}} of ${{totalPages}}</span>
+        </div>`;
+
+      const grid = document.createElement("div");
+      grid.className = "grid";
+      slice.forEach(card => grid.appendChild(card));
+
+      // Pad last row to a multiple of 4
+      const pad = (4 - (slice.length % 4)) % 4;
+      for (let i = 0; i < pad; i++) {{
+        const empty = document.createElement("div");
+        empty.className = "card card-empty";
+        grid.appendChild(empty);
+      }}
+
+      pageDiv.appendChild(grid);
+      wrap.appendChild(pageDiv);
+    }}
+
+    restoreNames();
+  }}
+
+  // ── Restore saved names into visible fields ───────────────────────────────
+  function restoreNames() {{
+    const saved = getSavedNames();
     document.querySelectorAll(".name-field").forEach(inp => {{
-      const id = inp.dataset.id;
-      inp.value = (saved[id] !== undefined) ? saved[id] : "";
+      const key = inp.dataset.key;
+      inp.value = saved[key] !== undefined ? saved[key] : "";
       syncPrint(inp);
     }});
+  }}
 
-    Object.keys(deleted).forEach(id => {{
-      const card = document.getElementById("card-" + id);
-      if (card) card.style.display = "none";
-    }});
-  }});
+  // ── On load ───────────────────────────────────────────────────────────────
+  window.addEventListener("DOMContentLoaded", buildPages);
 
-  // ── Delete a card ─────────────────────────────────────────────────────────
-  function deleteCard(id) {{
-    const card = document.getElementById("card-" + id);
-    if (!card) return;
-    card.style.display = "none";
+  // ── Delete a card — keyed by filename, not index ──────────────────────────
+  function deleteCard(btn) {{
+    const card    = btn.closest(".card");
+    const key     = card.dataset.key;
     const deleted = getDeleted();
-    deleted[id]   = true;
+    deleted[key]  = true;
     localStorage.setItem(LS_DELETED_KEY, JSON.stringify(deleted));
+    buildPages();
   }}
 
   // ── Restore all deleted cards ─────────────────────────────────────────────
   function restoreDeleted() {{
     if (!confirm("Bring back all removed photos?")) return;
     localStorage.removeItem(LS_DELETED_KEY);
-    document.querySelectorAll(".card[id^='card-']").forEach(card => {{
-      card.style.display = "";
-    }});
+    buildPages();
   }}
 
   // ── Save a single name on input ───────────────────────────────────────────
   function saveName(inp) {{
     syncPrint(inp);
     const saved = getSavedNames();
-    saved[inp.dataset.id] = inp.value;
+    saved[inp.dataset.key] = inp.value;
     localStorage.setItem(LS_NAMES_KEY, JSON.stringify(saved));
   }}
 
@@ -434,7 +453,7 @@ def build_html(photos: list) -> str:
   function saveAllNames() {{
     const data = {{}};
     document.querySelectorAll(".name-field").forEach(inp => {{
-      data[inp.dataset.id] = inp.value;
+      data[inp.dataset.key] = inp.value;
       syncPrint(inp);
     }});
     localStorage.setItem(LS_NAMES_KEY, JSON.stringify(data));
@@ -443,7 +462,7 @@ def build_html(photos: list) -> str:
     setTimeout(() => msg.style.display = "none", 2000);
   }}
 
-  // ── Reset names ───────────────────────────────────────────────────────────
+  // ── Clear all names ───────────────────────────────────────────────────────
   function resetNames() {{
     if (!confirm("Clear all names?")) return;
     localStorage.removeItem(LS_NAMES_KEY);
@@ -453,9 +472,8 @@ def build_html(photos: list) -> str:
     }});
   }}
 
-  // ── Sync the hidden print span ────────────────────────────────────────────
   function syncPrint(inp) {{
-    const span = inp.closest(".name-wrap").querySelector(".name-print");
+    const span = inp.closest(".name-wrap")?.querySelector(".name-print");
     if (span) span.textContent = inp.value;
   }}
 
